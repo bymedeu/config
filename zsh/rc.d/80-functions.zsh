@@ -31,4 +31,3 @@ function power-draw() {
 }
 
 [[ -r "$ZSH_CONFIG_DIR/git-tools.zsh" ]] && source "$ZSH_CONFIG_DIR/git-tools.zsh"
-
