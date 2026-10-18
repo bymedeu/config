@@ -7,7 +7,7 @@
 
 hyprpaper &
 hyprpm reload &
-albert &
+python3 ~/.config/hypr/scripts/albert-launcher.py --start &
 swaync &
 systemctl --user start hyprpolkitagent &
 ~/.config/hypr/scripts/restore-waybar.sh
