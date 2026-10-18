@@ -36,15 +36,23 @@ hl.device({
     sensitivity = -0.5,
 })
 
--- AJAZZ AK820 Pro over Bluetooth: physical US QWERTY.
-hl.device({
-    name = "ak820-5.1-1-keyboard",
-    kb_layout = "us",
-    kb_variant = "",
-    kb_model = "",
-    kb_options = "",
-    kb_rules = "",
-})
+-- AJAZZ AK820 Pro: physical US QWERTY over Bluetooth or USB.
+for _, name in ipairs({
+    "ak820-5.1-1-keyboard",
+    "sonix-ak820",
+    "sonix-ak820-keyboard",
+    "sonix-ak820-consumer-control",
+    "sonix-ak820-system-control",
+}) do
+    hl.device({
+        name = name,
+        kb_layout = "us",
+        kb_variant = "",
+        kb_model = "",
+        kb_options = "",
+        kb_rules = "",
+    })
+end
 
 -- Main desktop controls.
 bind(main_mod .. " + Q", hl.dsp.window.close(), "Close the focused window")
