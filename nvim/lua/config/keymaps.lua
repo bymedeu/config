@@ -1,4 +1,5 @@
 -- file keymaps.lua
+local sidebar = require("config.sidebar")
 
 -- Copy a mouse selection to the system clipboard as soon as the button is
 -- released. Drag events have already positioned the end of the selection, so
@@ -6,12 +7,12 @@
 vim.keymap.set("x", "<LeftRelease>", '"+y', { remap = false, silent = true, desc = "Copy mouse selection" })
 
 vim.keymap.set("n", "<leader>e", function()
-	vim.cmd("Neotree focus")
+	sidebar.files()
 end, { desc = "Open file tree" })
 
 vim.keymap.set("n", "<leader>E", function()
-	vim.cmd("Neotree close")
-end, { desc = "Close file tree" })
+	sidebar.outline()
+end, { desc = "Open headings / symbol outline" })
 
 vim.keymap.set("n", "<leader>cf", function()
 	require("conform").format({
