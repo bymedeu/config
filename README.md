@@ -56,3 +56,12 @@ Albert, its Waybar theme and web searches, GTK/COSMIC appearance, Vim, and the c
 Downloaded programs such as agy, Claude, Codex, Conan and Mermaid CLI must be reinstalled separately.
 
 Application dependencies are not installed by these scripts: keep Albert, Kitty, GTK's adw-gtk3-dark theme, Adwaita icons, VolantesCursors, Hyprland/Hyprlock/Hyprpaper, the existing fonts and your usual Vim/Neovim plugin managers. Existing keyboard, lock, screenshot, Neovim and Zsh behaviour is unchanged.
+
+## ChatGPT and clipboard
+
+The installer links a user ChatGPT desktop launcher that selects native Wayland,
+including launches from Albert. Fully quit ChatGPT and relaunch it after installing
+the link. Native Wayland support in ChatGPT is experimental.
+
+Mouse selections (middle-click paste) and the regular clipboard (Ctrl-C/Ctrl-V)
+remain independent. Hyprland still records clipboard history through cliphist.

@@ -38,5 +38,10 @@
     "scripts/bin/set-wallpaper",
     "home",
     ".local/bin/set-wallpaper"
+  ],
+  [
+    "scripts/applications/chatgpt.desktop",
+    "data",
+    "applications/chatgpt.desktop"
   ]
 ]
