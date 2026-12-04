@@ -182,14 +182,9 @@ def gpu_status(sys=Path("/sys")):
         if temperature is not None:
             details += f"\nTemperature: {temperature:g}°C"
         if usage is None and temperature is None:
-            details += "\nThis driver does not expose GPU telemetry."
+            continue
         return {"text": text, "tooltip": details, "class": "gpu"}
-    temperature = cpu_temperature(sys)
-    return {
-        "text": "CPU" + (f"\n{temperature}°" if temperature is not None else ""),
-        "tooltip": "No battery or graphics telemetry available; showing CPU status.",
-        "class": "cpu",
-    }
+    return {"text": "", "tooltip": "", "class": "unavailable"}
 
 
 def flatten(nodes, children="children"):

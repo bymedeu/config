@@ -165,6 +165,10 @@ class Portability(unittest.TestCase):
                 "weather",
             )
 
+    def test_machine_without_gpu_telemetry_hides_gpu_widget(self):
+        with patch.object(hardware.shutil, "which", return_value=None):
+            self.assertEqual(hardware.gpu_status(self.sys)["text"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
