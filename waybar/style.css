@@ -371,3 +371,18 @@ tooltip label {
     color: @foreground;
   }
 }
+
+/* Keep drawer handles centered on narrow vertical bars on every monitor. */
+#custom-dmark, #custom-mark {
+  min-width: 28px;
+  padding: 2px 0;
+  margin: 0;
+}
+#custom-disks, #custom-hardware-status {
+  font-size: 13px;
+  font-weight: bold;
+  min-width: 28px;
+  padding: 5px 0;
+}
+#custom-hardware-status.warning { color: #cf9022; }
+#custom-hardware-status.critical { color: #c64d4f; }

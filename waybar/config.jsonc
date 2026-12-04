@@ -73,7 +73,7 @@
       "custom/dmark",
       "group/gcpu",
       "memory",
-      "disk"
+      "custom/disks"
     ]
   },
   "hyprland/window": {
@@ -82,7 +82,20 @@
     "spearate-outputs": true,
     "icon": false
   },
+  "custom/disks": {
+    "exec": "python3 ~/.config/scripts/waybar-hardware.py disks",
+    "return-type": "json", "interval": 30,
+    "align": 0.5, "justify": "center",
+    "on-click": "nautilus"
+  },
+  "custom/hardware-status": {
+    "exec": "python3 ~/.config/scripts/waybar-hardware.py power",
+    "return-type": "json", "interval": 10,
+    "align": 0.5, "justify": "center"
+  },
   "custom/dmark": {
+    "align": 0.5,
+    "justify": "center",
     "format": "",
     "tooltip": false
   },
@@ -267,7 +280,7 @@
       "transition-left-to-right": false
     },
     "modules": [
-      "group/battery",
+      "custom/hardware-status",
       "power-profiles-daemon",
     ]
   },
@@ -477,6 +490,8 @@
     "interval": 5
   },
   "custom/mark": {
+    "align": 0.5,
+    "justify": "center",
     "format": "",
     "tooltip": false
   },

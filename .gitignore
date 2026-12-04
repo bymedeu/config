@@ -163,3 +163,7 @@ htop/htop_history
 !/links.json
 
 !/README.md
+
+# Machine-local weather choice and Python runtime caches
+waybar/weather-location
+scripts/__pycache__/

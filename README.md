@@ -65,3 +65,47 @@ the link. Native Wayland support in ChatGPT is experimental.
 
 Mouse selections (middle-click paste) and the regular clipboard (Ctrl-C/Ctrl-V)
 remain independent. Hyprland still records clipboard history through cliphist.
+
+## Hardware and the right-hand bar
+
+The shared bar discovers the current machine. CPU temperature supports Intel
+thermal zones and Intel/AMD hwmon package sensors without fixed sensor numbers.
+Power status uses a system battery (including its configured charge ceiling),
+otherwise GPU usage/temperature; wireless peripheral batteries are excluded.
+NVIDIA uses `nvidia-smi` when installed, other GPUs use available sysfs telemetry.
+Mounted fixed Linux filesystems are shown separately, deduplicated by filesystem
+UUID; removable drives and Windows filesystems are excluded. Hover for paths,
+used capacity and available space. This requires Python 3 and the usual util-linux
+utilities; `htop` is optional for the CPU click action.
+
+Weather uses Python 3 and wttr.in; it needs no `wttrbar` package or Rust/OpenSSL
+build. Choose a per-machine city (or latitude,longitude):
+
+```sh
+python3 ~/.config/scripts/waybar-weather.py --configure 'Paris'
+```
+
+Use `--configure auto` only if you want wttr.in to estimate location from your
+public network address. No network request is made before a location is chosen.
+The location file is gitignored. Network failures retain the last good forecast;
+click the widget to refresh after configuring. `WAYBAR_WEATHER_LOCATION` can
+override the saved value. All telemetry degrades gracefully when unsupported.
+
+Run the hardware and offline weather checks with:
+
+```sh
+python3 scripts/test_waybar_portability.py
+```
+
+NVIDIA's reported fan command is included in GPU status; it is not proof of
+physical fan rotation. An optional, explicitly invoked diagnostic briefly
+requests 40% fan speed for ten seconds on an idle NVIDIA GPU, then restores
+automatic control. It refuses to interrupt an existing manual policy:
+
+```sh
+sudo python3 ~/.config/scripts/nvidia-fan-check.py
+```
+
+Watch the card during this check. The bar itself never changes fan policy,
+clock speeds or power limits, and this diagnostic does not establish that the
+automatic temperature curve is reliable under load.
