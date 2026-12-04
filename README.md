@@ -110,3 +110,8 @@ sudo python3 ~/.config/scripts/nvidia-fan-check.py
 Watch the card during this check. The bar itself never changes fan policy,
 clock speeds or power limits, and this diagnostic does not establish that the
 automatic temperature curve is reliable under load.
+
+Use the optional gitignored `hypr/local/overrides.lua` for input or environment
+settings that must win over the shared settings on every reload. Monitor setup
+remains in `local.hyprland`; final overrides run after shared input and appearance.
+Do not use a startup-only callback for a persistent keyboard layout override.

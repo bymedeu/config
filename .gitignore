@@ -167,3 +167,4 @@ htop/htop_history
 # Machine-local weather choice and Python runtime caches
 waybar/weather-location
 scripts/__pycache__/
+hypr/local/overrides.lua

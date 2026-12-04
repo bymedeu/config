@@ -13,3 +13,6 @@ require("config.input")
 
 require("config.appearance")
 require("config.plugins")
+
+-- Apply optional machine input/environment overrides after shared settings.
+pcall(require, "local.overrides")
