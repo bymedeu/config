@@ -10,10 +10,14 @@ end)
 
 -- Waybar can miss an output while the startup/hotplug layout is settling.
 -- Recreate its bars after the last monitor change, preserving toggle-off.
-local bar_timer = hl.timer(function()
-    hl.exec_cmd("~/.config/hypr/scripts/restore-waybar.sh")
-end, { timeout = 1500, type = "oneshot" })
+-- Verification mode has no event loop; create the native timer at runtime.
+local bar_timer
 local function refresh_bars()
+    if not bar_timer then
+        bar_timer = hl.timer(function()
+            hl.exec_cmd("~/.config/hypr/scripts/restore-waybar.sh")
+        end, { timeout = 1500, type = "oneshot" })
+    end
     bar_timer:set_timeout(1500)
     bar_timer:set_enabled(true)
 end
