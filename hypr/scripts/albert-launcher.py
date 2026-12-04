@@ -3,10 +3,10 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
 def hypr_json(command):
@@ -26,25 +26,36 @@ def install_theme():
         target.write_bytes(source.read_bytes())
 
 
+def mapped_launcher(clients):
+    return next(
+        (
+            client
+            for client in clients
+            if client["class"] == "albert" and client["mapped"]
+        ),
+        None,
+    )
+
+
 def toggle():
     # Capture keyboard focus before Qt can map onto its startup monitor.
     workspace = hypr_json("activeworkspace")
     monitor = next(m for m in hypr_json("monitors") if m["focused"])
     target = monitor["specialWorkspace"]["name"] or workspace["name"]
     clients = hypr_json("clients")
-    was_open = any(c["class"] == "albert" and c["mapped"] for c in clients)
+    was_open = mapped_launcher(clients) is not None
     subprocess.run(["albert", "toggle"], check=True)
     if was_open:
         return
 
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:
-        launcher = next((c for c in hypr_json("clients")
-                         if c["class"] == "albert" and c["mapped"]), None)
+        launcher = mapped_launcher(hypr_json("clients"))
         if launcher:
             selector = json.dumps("address:" + launcher["address"])
-            destination = json.dumps(target if target.startswith("special:")
-                                     else "name:" + target)
+            destination = json.dumps(
+                target if target.startswith("special:") else "name:" + target
+            )
             code = (
                 f"hl.dispatch(hl.dsp.window.move({{window={selector}, "
                 f"workspace={destination}, follow=false}}))\n"
