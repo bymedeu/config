@@ -70,8 +70,9 @@ remain independent. Hyprland still records clipboard history through cliphist.
 
 The shared bar discovers the current machine. CPU temperature supports Intel
 thermal zones and Intel/AMD hwmon package sensors without fixed sensor numbers.
-Power status uses a system battery (including its configured charge ceiling),
-otherwise GPU usage/temperature; wireless peripheral batteries are excluded.
+The bottom battery indicator uses a system battery (including its configured
+charge ceiling) and hides when absent; wireless peripheral batteries are excluded.
+GPU usage/temperature lives with CPU and disks beneath the workspace tabs.
 NVIDIA uses `nvidia-smi` when installed, other GPUs use available sysfs telemetry.
 Mounted fixed Linux filesystems are shown separately, deduplicated by filesystem
 UUID; removable drives and Windows filesystems are excluded. Hover for paths,

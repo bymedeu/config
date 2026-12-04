@@ -149,7 +149,6 @@ def gpu_status(sys=Path("/sys")):
             tooltip += f"\nMemory: {used} / {total} MiB\nPower: {watts} W"
             fan_value = number(fan)
             if fan_value is not None:
-                text += f"\nF{fan_value:.0f}%"
                 tooltip += f"\nFan command: {fan_value:g}% (driver reported)"
             state = (
                 "critical"
@@ -288,12 +287,16 @@ def disks_status(volumes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("module", choices=("cpu", "power", "disks"))
+    parser.add_argument("module", choices=("cpu", "power", "battery", "gpu", "disks"))
     args = parser.parse_args()
     if args.module == "cpu":
         result = cpu_status()
     elif args.module == "power":
         result = battery_status() or gpu_status()
+    elif args.module == "battery":
+        result = battery_status() or {"text": "", "tooltip": "", "class": "absent"}
+    elif args.module == "gpu":
+        result = gpu_status()
     else:
         result = disks_status(disk_volumes())
     print(json.dumps(result, ensure_ascii=False))

@@ -378,11 +378,14 @@ tooltip label {
   padding: 2px 0;
   margin: 0;
 }
-#custom-disks, #custom-hardware-status {
+#custom-disks, #custom-gpu, #custom-battery-status {
   font-size: 13px;
   font-weight: bold;
   min-width: 28px;
   padding: 5px 0;
 }
-#custom-hardware-status.warning { color: #cf9022; }
-#custom-hardware-status.critical { color: #c64d4f; }
+#custom-battery-status.warning { color: #cf9022; }
+#custom-battery-status.critical { color: #c64d4f; }
+
+#custom-gpu.warning { color: #cf9022; }
+#custom-gpu.critical { color: #c64d4f; }
