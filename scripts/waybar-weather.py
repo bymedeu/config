@@ -13,10 +13,7 @@ import urllib.request
 from pathlib import Path
 
 
-def format_weather(data):
-    current = data["current_condition"][0]
-    temperature = int(current["temp_C"])
-    code = int(current["weatherCode"])
+def weather_icon(code):
     if code == 113:
         icon = "󰖙"
     elif code in (116, 119):
@@ -54,6 +51,14 @@ def format_weather(data):
         icon = "󰖘"
     else:
         icon = "󰖗"
+    return icon
+
+
+def format_weather(data):
+    current = data["current_condition"][0]
+    temperature = int(current["temp_C"])
+    code = int(current["weatherCode"])
+    icon = weather_icon(code)
     description = (
         current.get("lang_fr") or current.get("weatherDesc") or [{"value": ""}]
     )

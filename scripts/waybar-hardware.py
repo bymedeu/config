@@ -34,25 +34,28 @@ def command(args):
         return ""
 
 
-def cpu_temperature(sys=Path("/sys")):
+def hwmon_cpu_sensors(sys):
     hwmons = sorted((sys / "class/hwmon").glob("hwmon*"))
+    preferred = ("Tctl", "Tdie", "Package id 0")
     for driver in ("k10temp", "zenpower", "coretemp"):
         for hwmon in hwmons:
             if read(hwmon / "name") != driver:
                 continue
-            sensors = list(hwmon.glob("temp*_input"))
-            preferred = ("Tctl", "Tdie", "Package id 0")
-            sensors.sort(
+            yield from sorted(
+                hwmon.glob("temp*_input"),
                 key=lambda p: (
                     read(p.with_name(p.name.replace("_input", "_label")))
                     not in preferred,
                     p.name,
-                )
+                ),
             )
-            for sensor in sensors:
-                value = number(read(sensor))
-                if value is not None and -20000 <= value <= 150000:
-                    return int(value / 1000 + 0.5)
+
+
+def cpu_temperature(sys=Path("/sys")):
+    for sensor in hwmon_cpu_sensors(sys):
+        value = number(read(sensor))
+        if value is not None and -20000 <= value <= 150000:
+            return int(value / 1000 + 0.5)
     for kind in ("x86_pkg_temp", "TCPU", "TCPU_PCI", "cpu-thermal", "soc_thermal"):
         for zone in sorted((sys / "class/thermal").glob("thermal_zone*")):
             if read(zone / "type") == kind:
@@ -84,8 +87,7 @@ def cpu_status(sys=Path("/sys")):
     }
 
 
-def battery_status(sys=Path("/sys")):
-    batteries = []
+def battery_readings(sys):
     for supply in sorted((sys / "class/power_supply").glob("*")):
         if read(supply / "type") != "Battery" or read(supply / "scope") == "Device":
             continue
@@ -98,14 +100,16 @@ def battery_status(sys=Path("/sys")):
         target = threshold if threshold is not None and 0 < threshold <= 100 else 100
         display = min(100, max(0, round(capacity * 100 / target)))
         status = read(supply / "status")
-        batteries.append(
-            (
-                display,
-                f"{supply.name}: {capacity:g}% · {status}"
-                + (f" · charge limit {target:g}%" if target < 100 else ""),
-                status,
-            )
+        yield (
+            display,
+            f"{supply.name}: {capacity:g}% · {status}"
+            + (f" · charge limit {target:g}%" if target < 100 else ""),
+            status,
         )
+
+
+def battery_status(sys=Path("/sys")):
+    batteries = list(battery_readings(sys))
     if not batteries:
         return None
     percentage = round(sum(b[0] for b in batteries) / len(batteries))
@@ -126,64 +130,77 @@ def battery_status(sys=Path("/sys")):
     }
 
 
+def gpu_text(usage, temperature):
+    return (
+        "GPU"
+        + (f"\n{usage:.0f}%" if usage is not None else "")
+        + (f"\n{temperature:.0f}°" if temperature is not None else "")
+    )
+
+
+def nvidia_status():
+    raw = command(
+        [
+            "nvidia-smi",
+            "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed",
+            "--format=csv,noheader,nounits",
+        ]
+    )
+    lines = [line.split(", ") for line in raw.splitlines()]
+    if not lines or len(lines[0]) != 7:
+        return None
+    name, usage, temp, used, total, watts, fan = lines[0]
+    usage, temp = number(usage), number(temp)
+    tooltip = f"{name}\nLoad: {usage:g}%" if usage is not None else name
+    tooltip += f"\nTemperature: {temp:g}°C" if temp is not None else ""
+    tooltip += f"\nMemory: {used} / {total} MiB\nPower: {watts} W"
+    fan_value = number(fan)
+    if fan_value is not None:
+        tooltip += f"\nFan command: {fan_value:g}% (driver reported)"
+    state = nvidia_temperature_state(temp, fan_value)
+    if state != "normal":
+        tooltip += "\nHigh temperature: check cooling and fan operation."
+    return {"text": gpu_text(usage, temp), "tooltip": tooltip, "class": ["gpu", state]}
+
+
+def nvidia_temperature_state(temp, fan_value):
+    if temp is not None and temp >= 90:
+        return "critical"
+    if temp is not None and (temp >= 80 or (temp >= 65 and fan_value == 0)):
+        return "warning"
+    return "normal"
+
+
+def drm_status(card):
+    device = card / "device"
+    if not device.is_dir():
+        return None
+    usage = number(read(device / "gpu_busy_percent"))
+    temperatures = [
+        number(read(p)) for p in (device / "hwmon").glob("hwmon*/temp1_input")
+    ]
+    temperature = next((t / 1000 for t in temperatures if t is not None), None)
+    if usage is None and temperature is None:
+        return None
+    details = f"Graphics adapter {card.name}"
+    if usage is not None:
+        details += f"\nLoad: {usage:g}%"
+    if temperature is not None:
+        details += f"\nTemperature: {temperature:g}°C"
+    return {"text": gpu_text(usage, temperature), "tooltip": details, "class": "gpu"}
+
+
 def gpu_status(sys=Path("/sys")):
     if shutil.which("nvidia-smi"):
-        raw = command(
-            [
-                "nvidia-smi",
-                "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed",
-                "--format=csv,noheader,nounits",
-            ]
-        )
-        lines = [line.split(", ") for line in raw.splitlines()]
-        if lines and len(lines[0]) == 7:
-            name, usage, temp, used, total, watts, fan = lines[0]
-            usage, temp = number(usage), number(temp)
-            text = (
-                "GPU"
-                + (f"\n{usage:.0f}%" if usage is not None else "")
-                + (f"\n{temp:.0f}°" if temp is not None else "")
-            )
-            tooltip = f"{name}\nLoad: {usage:g}%" if usage is not None else name
-            tooltip += f"\nTemperature: {temp:g}°C" if temp is not None else ""
-            tooltip += f"\nMemory: {used} / {total} MiB\nPower: {watts} W"
-            fan_value = number(fan)
-            if fan_value is not None:
-                tooltip += f"\nFan command: {fan_value:g}% (driver reported)"
-            state = (
-                "critical"
-                if temp is not None and temp >= 90
-                else "warning"
-                if temp is not None and (temp >= 80 or (temp >= 65 and fan_value == 0))
-                else "normal"
-            )
-            if state != "normal":
-                tooltip += "\nHigh temperature: check cooling and fan operation."
-            return {"text": text, "tooltip": tooltip, "class": ["gpu", state]}
+        result = nvidia_status()
+        if result is not None:
+            return result
     for card in sorted((sys / "class/drm").glob("card*")):
         if not re.fullmatch(r"card\d+", card.name):
             continue
-        device = card / "device"
-        if not device.is_dir():
-            continue
-        usage = number(read(device / "gpu_busy_percent"))
-        temperatures = [
-            number(read(p)) for p in (device / "hwmon").glob("hwmon*/temp1_input")
-        ]
-        temperature = next((t / 1000 for t in temperatures if t is not None), None)
-        text = (
-            "GPU"
-            + (f"\n{usage:.0f}%" if usage is not None else "")
-            + (f"\n{temperature:.0f}°" if temperature is not None else "")
-        )
-        details = f"Graphics adapter {card.name}"
-        if usage is not None:
-            details += f"\nLoad: {usage:g}%"
-        if temperature is not None:
-            details += f"\nTemperature: {temperature:g}°C"
-        if usage is None and temperature is None:
-            continue
-        return {"text": text, "tooltip": details, "class": "gpu"}
+        result = drm_status(card)
+        if result is not None:
+            return result
     return {"text": "", "tooltip": "", "class": "unavailable"}
 
 
@@ -214,6 +231,14 @@ def storage_kind(source):
     return ("HDD" if any(rotational) else "SSD" if rotational else "SYS"), removable
 
 
+def include_filesystem(row):
+    path = row["target"]
+    return path == "/" or (
+        row["fstype"] in {"ext4", "btrfs", "xfs", "f2fs", "bcachefs", "zfs"}
+        and not path.startswith(("/run/", "/var/lib/docker/", "/var/lib/containers/"))
+    )
+
+
 def disk_volumes():
     try:
         rows = list(
@@ -229,10 +254,7 @@ def disk_volumes():
     seen, volumes = set(), []
     for row in rows:
         path = row["target"]
-        if path != "/" and (
-            row["fstype"] not in {"ext4", "btrfs", "xfs", "f2fs", "bcachefs", "zfs"}
-            or path.startswith(("/run/", "/var/lib/docker/", "/var/lib/containers/"))
-        ):
+        if not include_filesystem(row):
             continue
         try:
             st, vfs = os.stat(path), os.statvfs(path)
