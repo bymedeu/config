@@ -116,18 +116,31 @@ python3 scripts/test_waybar_portability.py
 python3 scripts/test_waybar_speedtest.py
 ```
 
-NVIDIA's reported fan command is included in GPU status; it is not proof of
-physical fan rotation. An optional, explicitly invoked diagnostic briefly
-requests 40% fan speed for ten seconds on an idle NVIDIA GPU, then restores
-automatic control. It refuses to interrupt an existing manual policy:
+## Optional NVIDIA fan control
+
+Waybar displays the fan command reported by NVIDIA. Confirm physical rotation
+by observing both fans or checking their RPM. With the GPU idle and below 60°C,
+an optional diagnostic requests 40% for ten seconds and then restores automatic
+control. Watch the fans while it runs, and use `--gpu-index` if the intended GPU
+is at an index other than 0. Run the diagnostic before enabling a fan controller.
+It refuses to override an existing manual policy.
 
 ```sh
 sudo python3 ~/.config/scripts/nvidia-fan-check.py
 ```
 
-Watch the card during this check. The bar itself never changes fan policy,
-clock speeds or power limits, and this diagnostic does not establish that the
-automatic temperature curve is reliable under load.
+For a desktop GPU that [CoolerControl](https://docs.coolercontrol.org/devices/gpus)
+detects with controllable NVML fan channels, create a Graph Profile using that
+machine's GPU temperature sensor. An RTX 3060 starting curve is 40% up to 50°C,
+55% at 60°C, 75% at 70°C, and 100% at 80°C. Select both verified fan channels
+on that machine. Device and sensor IDs are machine-specific.
+
+Confirm both fans respond at idle. Enable **Apply on boot** and the
+`coolercontrold` system service if you want the profile active before desktop
+login. This opt-in setup is per machine. Leave it disabled on laptops and
+battery-powered systems by default. Checking idle RPM and persistence confirms
+the settings apply. Thermal response under real load requires separate
+verification. The profile runs through a Linux service and applies only in Linux.
 
 Use the optional gitignored `hypr/local/overrides.lua` for input or environment
 settings that must win over the shared settings on every reload. Monitor setup
