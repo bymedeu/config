@@ -260,7 +260,7 @@
     },
     "modules": [
       "network",
-      "network#speed"
+      "custom/internet-speed"
     ]
   },
   "group/bluetooth": {
@@ -355,16 +355,15 @@
     //"on-click": "pgrep -x rofi &>/dev/null && notify-send rofi || networkmanager_dmenu"
     "on-click": "kitty nmtui"
   },
-  "network#speed": {
-    "format": " {bandwidthDownBits} ",
+  "custom/internet-speed": {
+    "format": " {} ",
     "rotate": 90,
-    "interval": 5,
-    "tooltip-format": "{ipaddr}",
-    "tooltip-format-wifi": "{essid} ({signalStrength}%)   \n{ipaddr} | {frequency} MHz{icon} ",
-    "tooltip-format-ethernet": "{ifname} 󰈀 \n{ipaddr} | {frequency} MHz{icon} ",
-    "tooltip-format-disconnected": "Not Connected to any type of Network",
-    "tooltip": true,
-    "on-click": "kitty nmtui"
+    "exec": "python3 ~/.config/scripts/waybar-speedtest.py status",
+    "return-type": "json",
+    "interval": 2,
+    "exec-on-event": false,
+    "on-click": "python3 ~/.config/scripts/waybar-speedtest.py test",
+    "on-click-right": "kitty nmtui"
   },
   "custom/airplane": {
     "format": "{}",

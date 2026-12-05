@@ -92,10 +92,21 @@ The location file is gitignored. Network failures retain the last good forecast;
 click the widget to refresh after configuring. `WAYBAR_WEATHER_LOCATION` can
 override the saved value. All telemetry degrades gracefully when unsupported.
 
-Run the hardware and offline weather checks with:
+Expand the network drawer and click **Test** to measure Internet speed with
+the optional [LibreSpeed CLI](https://github.com/librespeed/speedtest-cli/releases).
+Install the upstream Go CLI and make `librespeed-cli` available in your path or
+under `~/.local/bin`. A click contacts a test server over HTTPS and runs up to
+six seconds each of downloads and uploads. The bar shows the last download rate
+in Mb/s, with upload, ping and measurement time on hover. The result is marked
+stale after 24 hours or a failed or interrupted re-test. Only the measurements
+and local timestamp are cached. The test disables result sharing. The network
+icon and right-click on the speed result open network settings.
+
+Run the hardware, weather and speed test checks offline with:
 
 ```sh
 python3 scripts/test_waybar_portability.py
+python3 scripts/test_waybar_speedtest.py
 ```
 
 NVIDIA's reported fan command is included in GPU status; it is not proof of

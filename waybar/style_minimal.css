@@ -233,7 +233,9 @@ tooltip label {
 }
 
 #custom-weather.stale,
-#custom-weather.error {
+#custom-weather.error,
+#custom-internet-speed.stale,
+#custom-internet-speed.error {
   color: #cf9022;
 }
 
