@@ -9,7 +9,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from waybar_speedtest_hover import NAME, SHOWING, DrawerListener
 
 SCRIPT = Path(__file__).with_name("waybar-speedtest.py")
 SPEEDTEST = runpy.run_path(str(SCRIPT))
@@ -113,6 +116,99 @@ class SpeedtestTests(unittest.TestCase):
         result = SPEEDTEST["status"](self.cache, "unused")
         self.assertEqual(result["text"], "Test")
         self.assertIn("Speed test failed", result["tooltip"])
+
+    def test_hover_backoff_covers_failure_click_bypasses_and_elapsed_hover_runs(self):
+        run_test = SPEEDTEST["run_test"]
+        reply = subprocess.CompletedProcess([], 0, stdout=json.dumps(REPORT))
+        clock = 1_000_000_000
+        with (
+            patch("time.time", return_value=clock) as now,
+            patch("subprocess.run", side_effect=[OSError(), reply, reply]) as backend,
+        ):
+            run_test(self.cache, "unused", hover=True)
+            now.return_value = clock + 1
+            run_test(self.cache, "unused", hover=True)
+            self.assertEqual(backend.call_count, 1)
+            run_test(self.cache, "unused")
+            self.assertEqual(backend.call_count, 2)
+            now.return_value = clock + 60
+            run_test(self.cache, "unused", hover=True)
+            self.assertEqual(backend.call_count, 2)
+            now.return_value = clock + 61
+            run_test(self.cache, "unused", hover=True)
+            self.assertEqual(backend.call_count, 3)
+
+    def test_invalid_attempt_does_not_discard_valid_result_or_block_retry(self):
+        self.cache.mkdir()
+        (self.cache / "result.json").write_text(
+            json.dumps(
+                {
+                    "status": "ready",
+                    "attempted": float("inf"),
+                    "result": {
+                        "download": 87,
+                        "upload": 83,
+                        "ping": 7,
+                        "measured": time.time(),
+                    },
+                }
+            )
+        )
+        with patch("subprocess.run", side_effect=OSError()) as backend:
+            SPEEDTEST["run_test"](self.cache, "unused", hover=True)
+        backend.assert_called_once()
+        self.assertEqual(SPEEDTEST["status"](self.cache, "unused")["text"], "87.0 Mb/s")
+
+
+class HoverEventTests(unittest.TestCase):
+    def setUp(self):
+        self.trigger = Mock()
+        atspi = SimpleNamespace(
+            Role=SimpleNamespace(LABEL="label"),
+            StateType=SimpleNamespace(SHOWING="showing"),
+        )
+        self.listener = DrawerListener(
+            atspi, SimpleNamespace(Error=RuntimeError), self.trigger
+        )
+
+    def label(self, application="waybar", text="Net Test"):
+        widget = Mock()
+        widget.get_role.return_value = "label"
+        widget.get_name.return_value = text
+        widget.get_application.return_value.get_name.return_value = application
+        return widget
+
+    def send(self, widget, showing, event_type=SHOWING):
+        self.listener.event(
+            SimpleNamespace(type=event_type, detail1=showing, source=widget)
+        )
+
+    def test_initial_visible_label_ignored_then_each_reveal_triggers_once(self):
+        label = self.label()
+        self.send(label, True)
+        self.trigger.assert_not_called()
+        self.send(label, False)
+        label.get_name.return_value = "Net 87.0 Mb/s"
+        self.send(label, True)
+        self.send(label, True)
+        self.trigger.assert_called_once()
+        self.send(label, False)
+        self.send(label, True)
+        self.assertEqual(self.trigger.call_count, 2)
+
+    def test_name_event_arms_hidden_label_without_triggering_on_its_own(self):
+        label = self.label()
+        label.get_state_set.return_value.contains.return_value = False
+        self.send(label, False, NAME)
+        self.trigger.assert_not_called()
+        self.send(label, True)
+        self.trigger.assert_called_once()
+
+    def test_unrelated_application_or_label_never_arms(self):
+        for label in (self.label(application="another app"), self.label(text="Other")):
+            self.send(label, False)
+            self.send(label, True)
+        self.trigger.assert_not_called()
 
 
 if __name__ == "__main__":

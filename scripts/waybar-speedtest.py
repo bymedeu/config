@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure Internet speed on click and display the last local result."""
+"""Measure Internet speed on demand and display the last local result."""
 
 import argparse
 import datetime
@@ -9,12 +9,16 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
+from waybar_speedtest_hover import watch
+
 METRICS = ("download", "upload", "ping")
 STALE_AFTER = 24 * 60 * 60
+HOVER_COOLDOWN = 60
 CLICK = "Click to run a speed test"
 
 
@@ -52,6 +56,10 @@ def measure(backend, lock_fd):
     return metrics(json.loads(output)[0])
 
 
+def valid_timestamp(value):
+    return type(value) in (int, float) and 0 <= value <= time.time()
+
+
 def read_state(path):
     try:
         state = json.loads(path.read_text())
@@ -59,10 +67,12 @@ def read_state(path):
             return {}
         if state.get("status") not in ("running", "ready", "failed"):
             return {}
+        if not valid_timestamp(state.get("attempted")):
+            state.pop("attempted", None)
         result = state.get("result")
         if result is not None:
             measured = result["measured"]
-            if type(measured) not in (int, float) or not 0 <= measured <= time.time():
+            if not valid_timestamp(measured):
                 raise ValueError("Invalid measurement time")
             state["result"] = {**metrics(result), "measured": measured}
         return state
@@ -81,7 +91,28 @@ def save_state(path, state):
             temporary.unlink(missing_ok=True)
 
 
-def run_test(cache, backend):
+def measure_and_save(state_path, backend, lock_fd, previous, attempted):
+    state = {"status": "running", "result": previous, "attempted": attempted}
+    save_state(state_path, state)
+    try:
+        result = measure(backend, lock_fd)
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        OverflowError,
+    ):
+        state["status"] = "failed"
+    else:
+        result["measured"] = time.time()
+        state.update(status="ready", result=result)
+    save_state(state_path, state)
+
+
+def run_test(cache, backend, hover=False):
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     state_path = cache / "result.json"
     with (cache / "test.lock").open("a") as lock:
@@ -89,23 +120,16 @@ def run_test(cache, backend):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        previous = read_state(state_path).get("result")
-        save_state(state_path, {"status": "running", "result": previous})
-        try:
-            result = measure(backend, lock.fileno())
-        except (
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-            KeyError,
-            IndexError,
-            TypeError,
-            OverflowError,
+        state = read_state(state_path)
+        now = time.time()
+        attempted = state.get("attempted")
+        if (
+            hover
+            and type(attempted) in (int, float)
+            and 0 <= now - attempted < HOVER_COOLDOWN
         ):
-            save_state(state_path, {"status": "failed", "result": previous})
-        else:
-            result["measured"] = time.time()
-            save_state(state_path, {"status": "ready", "result": result})
+            return
+        measure_and_save(state_path, backend, lock.fileno(), state.get("result"), now)
 
 
 def test_running(path):
@@ -168,21 +192,59 @@ def status(cache, backend):
     return result_status(state)
 
 
+def find_backend():
+    return shutil.which("librespeed-cli") or shutil.which(
+        Path.home() / ".local/bin/librespeed-cli"
+    )
+
+
+def watch_status(cache):
+    child = None
+
+    def emit():
+        nonlocal child
+        if child is not None and child.poll() is not None:
+            child = None
+        result = json.dumps(status(cache, find_backend()), ensure_ascii=False)
+        try:
+            os.write(sys.stdout.fileno(), (result + "\n").encode())
+        except BrokenPipeError:
+            return False
+        return True
+
+    def trigger():
+        nonlocal child
+        if child is not None and child.poll() is None:
+            return
+        try:
+            child = subprocess.Popen(
+                [sys.executable, str(Path(__file__).resolve()), "test-if-stale"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError:
+            pass
+
+    if emit():
+        watch(emit, trigger)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "test"))
+    parser.add_argument("action", choices=("status", "watch", "test", "test-if-stale"))
     args = parser.parse_args()
     cache = (
         Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
         / "waybar/speedtest"
     )
-    backend = shutil.which("librespeed-cli") or shutil.which(
-        Path.home() / ".local/bin/librespeed-cli"
-    )
-    if args.action == "status":
-        print(json.dumps(status(cache, backend), ensure_ascii=False))
-    elif backend:
-        run_test(cache, backend)
+    if args.action == "watch":
+        watch_status(cache)
+    elif args.action == "status":
+        print(json.dumps(status(cache, find_backend()), ensure_ascii=False))
+    elif backend := find_backend():
+        run_test(cache, backend, hover=args.action == "test-if-stale")
 
 
 if __name__ == "__main__":

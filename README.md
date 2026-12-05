@@ -92,11 +92,13 @@ The location file is gitignored. Network failures retain the last good forecast;
 click the widget to refresh after configuring. `WAYBAR_WEATHER_LOCATION` can
 override the saved value. All telemetry degrades gracefully when unsupported.
 
-Expand the network drawer and click **Test** to measure Internet speed with
-the optional [LibreSpeed CLI](https://github.com/librespeed/speedtest-cli/releases).
+Hover over the network icon to reveal the speed widget and measure Internet
+speed with the optional [LibreSpeed CLI](https://github.com/librespeed/speedtest-cli/releases).
 Install the upstream Go CLI and make `librespeed-cli` available in your path or
-under `~/.local/bin`. A click contacts a test server over HTTPS and runs up to
-six seconds each of downloads and uploads. The bar shows the last download rate
+under `~/.local/bin`. Hover detection uses AT-SPI through Python GObject and
+starts at most one test per minute across all bars. Click the speed widget at
+any time to run a test manually, including on desktops without AT-SPI.
+Each test contacts a server over HTTPS and runs up to six seconds each of downloads and uploads. The bar shows the last download rate
 in Mb/s, with upload, ping and measurement time on hover. The result is marked
 stale after 24 hours or a failed or interrupted re-test. Only the measurements
 and local timestamp are cached. The test disables result sharing. The network

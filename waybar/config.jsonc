@@ -356,11 +356,10 @@
     "on-click": "kitty nmtui"
   },
   "custom/internet-speed": {
-    "format": " {} ",
+    "format": "Net {}",
     "rotate": 90,
-    "exec": "python3 ~/.config/scripts/waybar-speedtest.py status",
+    "exec": "python3 ~/.config/scripts/waybar-speedtest.py watch",
     "return-type": "json",
-    "interval": 2,
     "exec-on-event": false,
     "on-click": "python3 ~/.config/scripts/waybar-speedtest.py test",
     "on-click-right": "kitty nmtui"
