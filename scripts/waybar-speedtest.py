@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from waybar_speedtest_hover import watch
+from waybar_speedtest_server import cached_server, find_server_id, network_fingerprint
 
 METRICS = ("download", "upload", "ping")
 STALE_AFTER = 24 * 60 * 60
@@ -30,22 +31,25 @@ def metrics(result):
     return values
 
 
-def measure(backend, lock_fd):
+def measure(backend, lock_fd, server_id):
     # The deadline and lock survive the Python process if it is killed mid-test.
+    command = [
+        "timeout",
+        "--kill-after=5s",
+        "110s",
+        backend,
+        "--json",
+        "--secure",
+        "--duration",
+        "4",
+        "--no-icmp",
+        "--telemetry-level",
+        "disabled",
+    ]
+    if server_id is not None:
+        command.extend(["--server", str(server_id)])
     output = subprocess.run(
-        [
-            "timeout",
-            "--kill-after=5s",
-            "110s",
-            backend,
-            "--json",
-            "--secure",
-            "--duration",
-            "6",
-            "--no-icmp",
-            "--telemetry-level",
-            "disabled",
-        ],
+        command,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -53,7 +57,12 @@ def measure(backend, lock_fd):
         timeout=120,
         pass_fds=(lock_fd,),
     ).stdout
-    return metrics(json.loads(output)[0])
+    report = json.loads(output)[0]
+    if not isinstance(report, dict):
+        raise TypeError("Invalid speed test report")
+    server = report.get("server")
+    url = server.get("url") if isinstance(server, dict) else None
+    return metrics(report), url
 
 
 def valid_timestamp(value):
@@ -94,8 +103,11 @@ def save_state(path, state):
 def measure_and_save(state_path, backend, lock_fd, previous, attempted):
     state = {"status": "running", "result": previous, "attempted": attempted}
     save_state(state_path, state)
+    server_path = state_path.with_name("server.json")
+    network = network_fingerprint()
+    server_id = cached_server(server_path, network)
     try:
-        result = measure(backend, lock_fd)
+        result, server_url = measure(backend, lock_fd, server_id)
     except (
         OSError,
         subprocess.SubprocessError,
@@ -106,10 +118,26 @@ def measure_and_save(state_path, backend, lock_fd, previous, attempted):
         OverflowError,
     ):
         state["status"] = "failed"
-    else:
-        result["measured"] = time.time()
-        state.update(status="ready", result=result)
+        save_state(state_path, state)
+        if server_id is not None:
+            server_path.unlink(missing_ok=True)
+        return
+    result["measured"] = time.time()
+    state.update(status="ready", result=result)
     save_state(state_path, state)
+    if server_id is None and network is not None:
+        remember_server(server_path, network, server_url)
+
+
+def remember_server(path, network, url):
+    server_id = find_server_id(url)
+    if server_id is not None and network == network_fingerprint():
+        try:
+            save_state(
+                path, {"id": server_id, "measured": time.time(), "network": network}
+            )
+        except OSError:
+            pass  # The measurement has already been saved.
 
 
 def run_test(cache, backend, hover=False):
@@ -180,13 +208,13 @@ def result_status(state):
 
 
 def status(cache, backend):
-    if test_running(cache / "test.lock"):
+    state = read_state(cache / "result.json")
+    if state.get("status") == "running" and test_running(cache / "test.lock"):
         return {
             "text": "Testing…",
             "tooltip": "Internet speed test in progress",
             "class": "running",
         }
-    state = read_state(cache / "result.json")
     if not backend:
         state["status"] = "unavailable"
     return result_status(state)

@@ -356,7 +356,7 @@
     "on-click": "kitty nmtui"
   },
   "custom/internet-speed": {
-    "format": "Net {}",
+    "format": "\u2060{}",
     "rotate": 90,
     "exec": "python3 ~/.config/scripts/waybar-speedtest.py watch",
     "return-type": "json",

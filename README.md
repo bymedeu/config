@@ -98,11 +98,16 @@ Install the upstream Go CLI and make `librespeed-cli` available in your path or
 under `~/.local/bin`. Hover detection uses AT-SPI through Python GObject and
 starts at most one test per minute across all bars. Click the speed widget at
 any time to run a test manually, including on desktops without AT-SPI.
-Each test contacts a server over HTTPS and runs up to six seconds each of downloads and uploads. The bar shows the last download rate
-in Mb/s, with upload, ping and measurement time on hover. The result is marked
+Each test contacts a server over HTTPS and runs up to four seconds each for
+downloads and uploads. The bar shows download speed in Mb/s, with upload, ping
+and measurement time on hover. The result is marked
 stale after 24 hours or a failed or interrupted re-test. Only the measurements
-and local timestamp are cached. The test disables result sharing. The network
-icon and right-click on the speed result open network settings.
+and local timestamp are saved in the result. The test disables result sharing.
+The first test on a network chooses a server. With curl available, repeat tests
+can reuse its ID for up to 24 hours to skip server selection. The server cache
+stores the public ID, time, and a hash of the local default route. Results can
+vary by test server. The network icon and right-click on the speed result open
+network settings.
 
 Run the hardware, weather and speed test checks offline with:
 

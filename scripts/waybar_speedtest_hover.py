@@ -2,6 +2,8 @@
 
 import time
 
+# The module format prepends U+2060 so AT-SPI can identify the label across updates.
+LABEL_MARKER = "\u2060"
 SHOWING = "object:state-changed:showing"
 NAME = "object:property-change:accessible-name"
 
@@ -29,7 +31,7 @@ def children(accessible):
 
 def labels(widget, atspi):
     if widget.get_role() == atspi.Role.LABEL and (widget.get_name() or "").startswith(
-        "Net "
+        LABEL_MARKER
     ):
         yield widget
     for child in children(widget):
@@ -69,7 +71,7 @@ class DrawerListener:
             label = event.source
             if label.get_role() != self.atspi.Role.LABEL:
                 return
-            if not (label.get_name() or "").startswith("Net "):
+            if not (label.get_name() or "").startswith(LABEL_MARKER):
                 return
             if not is_waybar(label.get_application()):
                 return

@@ -12,7 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from waybar_speedtest_hover import NAME, SHOWING, DrawerListener
+from waybar_speedtest_hover import LABEL_MARKER, NAME, SHOWING, DrawerListener
+from waybar_speedtest_server import (
+    MAX_AGE,
+    cached_server,
+    match_server,
+    network_fingerprint,
+)
 
 SCRIPT = Path(__file__).with_name("waybar-speedtest.py")
 SPEEDTEST = runpy.run_path(str(SCRIPT))
@@ -159,6 +165,116 @@ class SpeedtestTests(unittest.TestCase):
         backend.assert_called_once()
         self.assertEqual(SPEEDTEST["status"](self.cache, "unused")["text"], "87.0 Mb/s")
 
+    def test_remembered_server_is_used_and_dropped_on_failure(self):
+        run_test = SPEEDTEST["run_test"]
+        reply = subprocess.CompletedProcess(
+            [],
+            0,
+            stdout=json.dumps(
+                [{**REPORT[0], "server": {"url": "https://example.net/speed/"}}]
+            ),
+        )
+        listing = subprocess.CompletedProcess(
+            [], 0, stdout=json.dumps([{"id": 42, "server": "//example.net/speed"}])
+        )
+        globals_ = run_test.__globals__
+        with (
+            patch.dict(globals_, {"network_fingerprint": lambda: "same-network"}),
+            patch(
+                "subprocess.run",
+                side_effect=[reply, listing, OSError(), reply, listing],
+            ) as command,
+        ):
+            run_test(self.cache, "unused")
+            first = command.call_args_list[0].args[0]
+            self.assertNotIn("--server", first)
+            self.assertEqual(first[first.index("--duration") + 1], "4")
+            self.assertTrue((self.cache / "server.json").exists())
+            run_test(self.cache, "unused")
+            self.assertEqual(command.call_args.args[0][-2:], ["--server", "42"])
+            self.assertEqual(command.call_count, 3)
+            self.assertFalse((self.cache / "server.json").exists())
+            self.assertEqual(
+                SPEEDTEST["status"](self.cache, "unused")["class"], "stale"
+            )
+            run_test(self.cache, "unused")
+            self.assertNotIn("--server", command.call_args_list[3].args[0])
+
+    def test_discovery_timeout_leaves_result_available(self):
+        run_test = SPEEDTEST["run_test"]
+        reply = subprocess.CompletedProcess(
+            [],
+            0,
+            stdout=json.dumps(
+                [{**REPORT[0], "server": {"url": "https://example.net/speed/"}}]
+            ),
+        )
+        with (
+            patch.dict(
+                run_test.__globals__, {"network_fingerprint": lambda: "network"}
+            ),
+            patch(
+                "subprocess.run",
+                side_effect=[reply, subprocess.TimeoutExpired("curl", 3)],
+            ),
+        ):
+            run_test(self.cache, "unused")
+        self.assertEqual(SPEEDTEST["status"](self.cache, "unused")["class"], "ready")
+        self.assertFalse((self.cache / "server.json").exists())
+
+
+class ServerDiscoveryTests(unittest.TestCase):
+    def test_match_normalizes_scheme_and_trailing_slash_but_not_path_or_port(self):
+        servers = [
+            {"id": 11, "server": "//fixture.test/speed/"},
+            {"id": 12, "server": "https://fixture.test/speed-other"},
+            {"id": 13, "server": "https://fixture.test:8443/speed"},
+            {"id": 14, "server": "https://fixture.test/speed?instance=1"},
+        ]
+        self.assertEqual(match_server("https://FIXTURE.test:443/speed", servers), 11)
+        self.assertEqual(match_server("https://fixture.test:8443/speed/", servers), 13)
+        self.assertIsNone(
+            match_server("https://fixture.test/speed?instance=2", servers)
+        )
+        self.assertIsNone(
+            match_server("https://other.test@fixture.test/speed", servers)
+        )
+        self.assertIsNone(
+            match_server(
+                "https://fixture.test/speed",
+                [
+                    *servers,
+                    {
+                        "id": 15,
+                        "server": "//fixture.test/speed",
+                    },
+                ],
+            )
+        )
+
+    def test_default_gateway_change_invalidates_cached_server_and_expiry_applies(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            route = Path(temporary) / "route"
+            cached = Path(temporary) / "server.json"
+            first_route = "Iface Destination Gateway Flags RefCnt Use Metric Mask\n" + (
+                "wlan0 00000000 0101A8C0 0003 0 0 600 00000000\n"
+            )
+            route.write_text(first_route)
+            network = network_fingerprint(route)
+            self.assertIsNotNone(network)
+            now = time.time()
+            cached.write_text(
+                json.dumps({"id": 77, "network": network, "measured": now})
+            )
+            self.assertEqual(cached_server(cached, network), 77)
+            route.write_text(first_route.replace("0101A8C0", "0102A8C0"))
+            other = network_fingerprint(route)
+            self.assertIsNotNone(other)
+            self.assertNotEqual(other, network)
+            self.assertIsNone(cached_server(cached, other))
+            with patch("time.time", return_value=now + MAX_AGE):
+                self.assertIsNone(cached_server(cached, network))
+
 
 class HoverEventTests(unittest.TestCase):
     def setUp(self):
@@ -171,7 +287,7 @@ class HoverEventTests(unittest.TestCase):
             atspi, SimpleNamespace(Error=RuntimeError), self.trigger
         )
 
-    def label(self, application="waybar", text="Net Test"):
+    def label(self, application="waybar", text=f"{LABEL_MARKER}Test"):
         widget = Mock()
         widget.get_role.return_value = "label"
         widget.get_name.return_value = text
@@ -188,7 +304,7 @@ class HoverEventTests(unittest.TestCase):
         self.send(label, True)
         self.trigger.assert_not_called()
         self.send(label, False)
-        label.get_name.return_value = "Net 87.0 Mb/s"
+        label.get_name.return_value = f"{LABEL_MARKER}87.0 Mb/s"
         self.send(label, True)
         self.send(label, True)
         self.trigger.assert_called_once()
