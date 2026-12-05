@@ -57,6 +57,10 @@ Downloaded programs such as agy, Claude, Codex, Conan and Mermaid CLI must be re
 
 Application dependencies are not installed by these scripts: keep Albert, Kitty, GTK's adw-gtk3-dark theme, Adwaita icons, VolantesCursors, Hyprland/Hyprlock/Hyprpaper, the existing fonts and your usual Vim/Neovim plugin managers. Existing keyboard, lock, screenshot, Neovim and Zsh behaviour is unchanged.
 
+Hyprland plugins are optional and installed per machine. Add and enable any
+plugins you want with [hyprpm](https://wiki.hypr.land/hyprland-plugins/using-plugins/).
+Startup reloads plugins when a local plugin repository is configured.
+
 ## ChatGPT and clipboard
 
 The installer links a user ChatGPT desktop launcher that selects native Wayland,
