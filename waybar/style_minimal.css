@@ -121,18 +121,18 @@ tooltip label {
 
 #custom-privacy-dot {
   color: #45d483;
-  font-size: 11px;
-  min-width: 8px;
-  padding: 4px 0px;
+  font-size: 17px;
+  min-width: 30px;
+  padding: 4px 0;
   text-shadow: 0 0 5px alpha(#45d483, 0.75);
+}
+
+#custom-privacy-dot.microphone-camera {
+  font-size: 13px;
 }
 
 #gcpu {
   padding: 8px 0px 8px 0px;
-}
-
-#custom-cpu-icon {
-  font-size: 15px;
 }
 
 #custom-cputemp,
@@ -141,6 +141,15 @@ tooltip label {
 #cpu {
   font-size: 14px;
   font-weight: bold;
+}
+
+/* Match the label to the existing column after the group gutters. */
+#custom-cputemp {
+  min-width: 28px;
+}
+
+#custom-weather {
+  min-width: 24px;
 }
 
 #custom-cputemp.warning {
@@ -346,3 +355,8 @@ tooltip label {
 
 #custom-gpu.warning { color: #cf9022; }
 #custom-gpu.critical { color: #c64d4f; }
+
+/* Fill the existing top hardware column; do not widen the right-side drawers. */
+#custom-gpu, #custom-disks, #custom-dmark {
+  min-width: 32px;
+}

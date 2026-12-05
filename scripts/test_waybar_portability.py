@@ -42,13 +42,80 @@ class Portability(unittest.TestCase):
             self.write(path, value)
         self.assertEqual(hardware.cpu_temperature(self.sys), 37)
 
+    def test_amd_die_temperature_takes_precedence_over_control_temperature(self):
+        for path, value in {
+            "class/hwmon/hwmon4/name": "k10temp",
+            "class/hwmon/hwmon4/temp1_label": "Tctl",
+            "class/hwmon/hwmon4/temp1_input": "99000",
+            "class/hwmon/hwmon4/temp2_label": "Tdie",
+            "class/hwmon/hwmon4/temp2_input": "74000",
+        }.items():
+            self.write(path, value)
+        result = hardware.cpu_status(self.sys, self.sys / "proc")
+        self.assertEqual(hardware.cpu_temperature(self.sys), 74)
+        self.assertEqual(result["text"], "74°")
+        self.assertEqual(result["class"], "normal")
+        self.assertNotIn("Tctl", result["tooltip"])
+
+    def test_amd_control_temperature_fallback_is_identified(self):
+        self.write("class/hwmon/hwmon4/name", "k10temp")
+        self.write("class/hwmon/hwmon4/temp1_label", "Tctl")
+        self.write("class/hwmon/hwmon4/temp1_input", "81000")
+        self.write("class/hwmon/hwmon4/temp2_label", "Tdie")
+        self.write("class/hwmon/hwmon4/temp2_input", "unavailable")
+        result = hardware.cpu_status(self.sys, self.sys / "proc")
+        self.assertEqual(hardware.cpu_temperature(self.sys), 81)
+        self.assertEqual(result["class"], "warning")
+        self.assertIn("CPU control temperature (Tctl): 81°C", result["tooltip"])
+
     def test_intel_laptop_zone_still_works(self):
         self.write("class/thermal/thermal_zone11/type", "x86_pkg_temp")
         self.write("class/thermal/thermal_zone11/temp", "47000")
         self.assertEqual(hardware.cpu_temperature(self.sys), 47)
 
     def test_missing_sensor_is_safe(self):
-        self.assertEqual(hardware.cpu_status(self.sys)["class"], "unavailable")
+        self.assertEqual(
+            hardware.cpu_status(self.sys, self.sys / "proc")["class"], "unavailable"
+        )
+
+    def test_cpu_tooltip_uses_topology_and_clock_policies(self):
+        self.write(
+            "proc/cpuinfo",
+            "\n\n".join(
+                f"processor : {index}\nmodel name : AMD & Test <CPU>"
+                for index in range(4)
+            ),
+        )
+        for index in range(4):
+            group = "0,1" if index < 2 else "2,3"
+            self.write(
+                f"devices/system/cpu/cpu{index}/topology/thread_siblings_list", group
+            )
+        self.write("devices/system/cpu/cpufreq/policy0/scaling_cur_freq", "1800000")
+        self.write("devices/system/cpu/cpufreq/policy1/scaling_cur_freq", "3200000")
+        self.write("devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", "4200000")
+        self.write("class/hwmon/hwmon7/name", "k10temp")
+        self.write("class/hwmon/hwmon7/temp1_input", "71000")
+        result = hardware.cpu_status(self.sys, self.sys / "proc")
+        self.assertEqual(result["text"], "71°")
+        self.assertIn("AMD &amp; Test &lt;CPU&gt;", result["tooltip"])
+        self.assertIn("Physical cores: 2", result["tooltip"])
+        self.assertIn("Online logical CPUs: 4", result["tooltip"])
+        self.assertIn("Reported clock: 1.80–3.20 GHz", result["tooltip"])
+        self.assertIn("Hardware clock limit: 4.20 GHz", result["tooltip"])
+        self.assertIn("CPU temperature: 71°C", result["tooltip"])
+
+    def test_cpu_tooltip_without_sysfs_does_not_invent_missing_topology(self):
+        self.write(
+            "proc/cpuinfo", "processor : 0\nHardware : ARM board\ncpu MHz : 1500"
+        )
+        result = hardware.cpu_status(self.sys, self.sys / "proc")
+        self.assertEqual(result["text"], "—")
+        self.assertIn("ARM board", result["tooltip"])
+        self.assertIn("Online logical CPUs: 1", result["tooltip"])
+        self.assertIn("Reported clock: 1.50 GHz", result["tooltip"])
+        self.assertNotIn("Physical cores:", result["tooltip"])
+        self.assertNotIn("Hardware clock limit:", result["tooltip"])
 
     def test_peripheral_battery_is_not_laptop_battery(self):
         self.write("class/power_supply/hid_battery/type", "Battery")
@@ -100,10 +167,94 @@ class Portability(unittest.TestCase):
             patch.object(
                 hardware,
                 "command",
-                return_value="RTX test, N/A, 41, 12, 1000, N/A, N/A",
+                return_value="00000000:24:00.0, RTX test, N/A, 41, 12, 1000, N/A, N/A",
             ),
         ):
             self.assertEqual(hardware.gpu_status(self.sys)["text"], "GPU\n41°")
+
+    def test_multiple_nvidia_and_drm_gpus_share_tooltip_without_pci_duplicates(self):
+        self.write("devices/0000:24:00.0/vendor", "0x10de")
+        self.write("devices/0000:25:00.0/vendor", "0x1002")
+        self.write("devices/0000:25:00.0/gpu_busy_percent", "16")
+        self.write("devices/0000:26:00.0/vendor", "0x8086")
+        self.add_drm_card("card0", "0000:24:00.0")
+        self.add_drm_card("card1", "0000:25:00.0")
+        self.add_drm_card("card2", "0000:26:00.0")
+        result = (
+            "00000000:24:00.0, RTX <primary>, 25, 41, 12, 1000, 20, 40\n"
+            "00000000:27:00.0, RTX secondary, 1, 45, 50, 1000, 22, 30"
+        )
+        with (
+            patch.object(hardware.shutil, "which", return_value="/usr/bin/nvidia-smi"),
+            patch.object(hardware, "command", return_value=result),
+        ):
+            status = hardware.gpu_status(self.sys)
+        self.assertEqual(status["text"], "GPU\n25%\n41°")
+        self.assertIn("RTX &lt;primary&gt;", status["tooltip"])
+        self.assertIn("RTX secondary", status["tooltip"])
+        self.assertIn("AMD graphics (card1)\nLoad: 16%", status["tooltip"])
+        self.assertIn(
+            "Intel graphics (card2)\nTelemetry unavailable", status["tooltip"]
+        )
+        self.assertNotIn("card0", status["tooltip"])
+
+    def add_drm_card(self, name, address):
+        path = self.sys / "class/drm" / name
+        path.mkdir(parents=True)
+        (path / "device").symlink_to(self.sys / "devices" / address)
+
+    def test_nvidia_without_compact_metrics_does_not_hide_amd_readings(self):
+        self.write("devices/0000:24:00.0/vendor", "0x10de")
+        self.write("devices/0000:25:00.0/vendor", "0x1002")
+        self.write("devices/0000:25:00.0/gpu_busy_percent", "16")
+        self.add_drm_card("card0", "0000:24:00.0")
+        self.add_drm_card("card1", "0000:25:00.0")
+        result = "00000000:24:00.0, RTX test, [N/A], [N/A], 12, 1000, N/A, N/A"
+        with (
+            patch.object(hardware.shutil, "which", return_value="/usr/bin/nvidia-smi"),
+            patch.object(hardware, "command", return_value=result),
+        ):
+            status = hardware.gpu_status(self.sys)
+        self.assertEqual(status["text"], "GPU\n16%")
+        self.assertIn("RTX test\nMemory: 12 / 1000 MiB", status["tooltip"])
+        self.assertIn("AMD graphics (card1)\nLoad: 16%", status["tooltip"])
+        self.assertNotIn("card0", status["tooltip"])
+
+    def test_nvidia_can_use_its_drm_temperature_without_duplicate_inventory(self):
+        self.write("devices/0000:24:00.0/vendor", "0x10de")
+        self.write("devices/0000:24:00.0/hwmon/hwmon8/temp1_input", "53000")
+        self.add_drm_card("card0", "0000:24:00.0")
+        result = "00000000:24:00.0, RTX test, [N/A], [N/A], 12, 1000, N/A, N/A"
+        with (
+            patch.object(hardware.shutil, "which", return_value="/usr/bin/nvidia-smi"),
+            patch.object(hardware, "command", return_value=result),
+        ):
+            status = hardware.gpu_status(self.sys)
+        self.assertEqual(status["text"], "GPU\n53°")
+        self.assertIn("RTX test\nMemory: 12 / 1000 MiB", status["tooltip"])
+        self.assertIn("Temperature: 53°C", status["tooltip"])
+        self.assertNotIn("card0", status["tooltip"])
+
+    def test_drm_adapter_inventory_remains_visible_without_metrics(self):
+        self.write("devices/0000:31:00.0/vendor", "0x8086")
+        self.add_drm_card("card4", "0000:31:00.0")
+        with patch.object(hardware.shutil, "which", return_value=None):
+            result = hardware.gpu_status(self.sys)
+        self.assertEqual(result["text"], "GPU")
+        self.assertIn("Intel graphics (card4)", result["tooltip"])
+        self.assertIn("Telemetry unavailable", result["tooltip"])
+
+    def test_gpu_replacement_falls_back_to_drm(self):
+        self.write("devices/0000:31:00.0/vendor", "0x1002")
+        self.write("devices/0000:31:00.0/hwmon/hwmon8/temp1_input", "52000")
+        self.add_drm_card("card4", "0000:31:00.0")
+        with (
+            patch.object(hardware.shutil, "which", return_value="/usr/bin/nvidia-smi"),
+            patch.object(hardware, "command", return_value=""),
+        ):
+            result = hardware.gpu_status(self.sys)
+        self.assertEqual(result["text"], "GPU\n52°")
+        self.assertIn("AMD graphics (card4)", result["tooltip"])
 
     def test_unconfigured_weather_does_not_contact_services(self):
         def no_network(location):

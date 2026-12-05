@@ -76,8 +76,13 @@ The shared bar discovers the current machine. CPU temperature supports Intel
 thermal zones and Intel/AMD hwmon package sensors without fixed sensor numbers.
 The bottom battery indicator uses a system battery (including its configured
 charge ceiling) and hides when absent; wireless peripheral batteries are excluded.
-GPU usage/temperature lives with CPU and disks beneath the workspace tabs.
-NVIDIA uses `nvidia-smi` when installed, other GPUs use available sysfs telemetry.
+GPU usage and temperature live with CPU and disks beneath the workspace tabs.
+Hover over the CPU icon or temperature for its model, core counts, clocks and
+temperature when the kernel reports them. The GPU tile shows the first card
+with load or temperature readings, checking NVIDIA devices before other DRM
+cards. Its tooltip includes additional graphics devices even if their drivers
+report no telemetry. Detection follows the installed drivers
+and rediscovers the cards on each refresh.
 Mounted fixed Linux filesystems are shown separately, deduplicated by filesystem
 UUID; removable drives and Windows filesystems are excluded. Hover for paths,
 used capacity and available space. This requires Python 3 and the usual util-linux

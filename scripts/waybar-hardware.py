@@ -3,7 +3,10 @@
 
 import argparse
 import collections
+import csv
+import html
 import json
+import math
 import os
 import re
 import shutil
@@ -36,43 +39,141 @@ def command(args):
 
 def hwmon_cpu_sensors(sys):
     hwmons = sorted((sys / "class/hwmon").glob("hwmon*"))
-    preferred = ("Tctl", "Tdie", "Package id 0")
+    sensors = []
     for driver in ("k10temp", "zenpower", "coretemp"):
         for hwmon in hwmons:
             if read(hwmon / "name") != driver:
                 continue
-            yield from sorted(
-                hwmon.glob("temp*_input"),
-                key=lambda p: (
-                    read(p.with_name(p.name.replace("_input", "_label")))
-                    not in preferred,
-                    p.name,
-                ),
-            )
+            for sensor in sorted(hwmon.glob("temp*_input")):
+                label = read(sensor.with_name(sensor.name.replace("_input", "_label")))
+                sensors.append((sensor, label))
+    priority = {"Tdie": 0, "Package id 0": 1, "Tctl": 2}
+    return sorted(sensors, key=lambda entry: priority.get(entry[1], 3))
 
 
-def cpu_temperature(sys=Path("/sys")):
-    for sensor in hwmon_cpu_sensors(sys):
-        value = number(read(sensor))
-        if value is not None and -20000 <= value <= 150000:
-            return int(value / 1000 + 0.5)
-    for kind in ("x86_pkg_temp", "TCPU", "TCPU_PCI", "cpu-thermal", "soc_thermal"):
-        for zone in sorted((sys / "class/thermal").glob("thermal_zone*")):
-            if read(zone / "type") == kind:
-                value = number(read(zone / "temp"))
-                if value is not None and -20000 <= value <= 150000:
-                    return int(value / 1000 + 0.5)
+def sensor_temperature(sensor):
+    value = number(read(sensor))
+    if value is not None and -20000 <= value <= 150000:
+        return int(value / 1000 + 0.5)
     return None
 
 
-def cpu_status(sys=Path("/sys")):
-    temperature = cpu_temperature(sys)
-    if temperature is None:
-        return {
-            "text": "—",
-            "tooltip": "CPU temperature sensor unavailable",
-            "class": "unavailable",
+def cpu_temperature_reading(sys):
+    for sensor, label in hwmon_cpu_sensors(sys):
+        temperature = sensor_temperature(sensor)
+        if temperature is not None:
+            return temperature, label
+    for kind in ("x86_pkg_temp", "TCPU", "TCPU_PCI", "cpu-thermal", "soc_thermal"):
+        for zone in sorted((sys / "class/thermal").glob("thermal_zone*")):
+            if read(zone / "type") == kind:
+                temperature = sensor_temperature(zone / "temp")
+                if temperature is not None:
+                    return temperature, ""
+    return None, ""
+
+
+def cpu_temperature(sys=Path("/sys")):
+    temperature, _ = cpu_temperature_reading(sys)
+    return temperature
+
+
+def cpu_records(proc):
+    return [
+        {
+            key.strip(): value.strip()
+            for line in block.splitlines()
+            for key, separator, value in [line.partition(":")]
+            if separator
         }
+        for block in read(proc / "cpuinfo").split("\n\n")
+    ]
+
+
+def online_cpus(sys):
+    return [
+        cpu
+        for cpu in (sys / "devices/system/cpu").glob("cpu[0-9]*")
+        if re.fullmatch(r"cpu\d+", cpu.name) and read(cpu / "online") != "0"
+    ]
+
+
+def physical_core_count(cpus, records):
+    topology = [read(cpu / "topology/thread_siblings_list") for cpu in cpus]
+    if topology and all(topology):
+        return len(set(topology))
+    pairs = [(record.get("physical id"), record.get("core id")) for record in records]
+    if pairs and all(None not in pair for pair in pairs):
+        return len(set(pairs))
+    return None
+
+
+def frequency_range(values, divisor):
+    speeds = [
+        value / divisor
+        for value in map(number, values)
+        if value is not None and math.isfinite(value) and value > 0
+    ]
+    if not speeds:
+        return None
+    low, high = f"{min(speeds):.2f}", f"{max(speeds):.2f}"
+    return f"{low} GHz" if low == high else f"{low}–{high} GHz"
+
+
+def cpu_clock_details(sys, processors):
+    lines = []
+    policies = list((sys / "devices/system/cpu/cpufreq").glob("policy*"))
+    frequency = frequency_range((read(p / "scaling_cur_freq") for p in policies), 1e6)
+    if frequency is None:
+        frequency = frequency_range(
+            (record.get("cpu MHz") for record in processors), 1e3
+        )
+    if frequency:
+        lines.append(f"Reported clock: {frequency}")
+    maximum = frequency_range((read(p / "cpuinfo_max_freq") for p in policies), 1e6)
+    if maximum:
+        lines.append(f"Hardware clock limit: {maximum}")
+    return lines
+
+
+def cpu_details(sys, proc, temperature, sensor_label):
+    records = cpu_records(proc)
+    model = next(
+        (
+            record[key]
+            for key in ("model name", "Hardware")
+            for record in records
+            if record.get(key)
+        ),
+        "CPU",
+    )
+    processors = [record for record in records if record.get("processor", "").isdigit()]
+    cpus = online_cpus(sys)
+    logical = len(processors) or len(cpus)
+    physical = physical_core_count(cpus, processors)
+    lines = [model]
+    if physical:
+        lines.append(f"Physical cores: {physical}")
+    if logical:
+        lines.append(f"Online logical CPUs: {logical}")
+    lines.extend(cpu_clock_details(sys, processors))
+    thermal = cpu_thermal_detail(temperature, sensor_label)
+    lines.extend([thermal, "Click to open htop"])
+    return html.escape("\n".join(lines))
+
+
+def cpu_thermal_detail(temperature, sensor_label):
+    if temperature is None:
+        return "CPU temperature sensor unavailable"
+    if sensor_label == "Tctl":
+        return f"CPU control temperature (Tctl): {temperature}°C"
+    return f"CPU temperature: {temperature}°C"
+
+
+def cpu_status(sys=Path("/sys"), proc=Path("/proc")):
+    temperature, sensor_label = cpu_temperature_reading(sys)
+    tooltip = cpu_details(sys, proc, temperature, sensor_label)
+    if temperature is None:
+        return {"text": "—", "tooltip": tooltip, "class": "unavailable"}
     state = (
         "critical"
         if temperature >= 95
@@ -80,11 +181,7 @@ def cpu_status(sys=Path("/sys")):
         if temperature >= 80
         else "normal"
     )
-    return {
-        "text": f"{temperature}°",
-        "tooltip": f"CPU package: {temperature}°C · Click to open htop",
-        "class": state,
-    }
+    return {"text": f"{temperature}°", "tooltip": tooltip, "class": state}
 
 
 def battery_readings(sys):
@@ -131,6 +228,8 @@ def battery_status(sys=Path("/sys")):
 
 
 def gpu_text(usage, temperature):
+    if usage is None and temperature is None:
+        return ""
     return (
         "GPU"
         + (f"\n{usage:.0f}%" if usage is not None else "")
@@ -138,18 +237,29 @@ def gpu_text(usage, temperature):
     )
 
 
-def nvidia_status():
+def pci_address(name):
+    if re.fullmatch(r"[a-fA-F0-9]+:[a-fA-F0-9]{2}:[a-fA-F0-9]{2}\.[0-7]", name):
+        domain, bus, slot = name.lower().split(":")
+        return f"{int(domain, 16):04x}:{bus}:{slot}"
+    return None
+
+
+def nvidia_statuses():
     raw = command(
         [
             "nvidia-smi",
-            "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed",
+            "--query-gpu=pci.bus_id,name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw,fan.speed",
             "--format=csv,noheader,nounits",
         ]
     )
-    lines = [line.split(", ") for line in raw.splitlines()]
-    if not lines or len(lines[0]) != 7:
-        return None
-    name, usage, temp, used, total, watts, fan = lines[0]
+    for row in csv.reader(raw.splitlines(), skipinitialspace=True):
+        if len(row) == 8:
+            address, *values = row
+            yield pci_address(address), nvidia_status(values)
+
+
+def nvidia_status(values):
+    name, usage, temp, used, total, watts, fan = values
     usage, temp = number(usage), number(temp)
     tooltip = f"{name}\nLoad: {usage:g}%" if usage is not None else name
     tooltip += f"\nTemperature: {temp:g}°C" if temp is not None else ""
@@ -171,18 +281,23 @@ def nvidia_temperature_state(temp, fan_value):
     return "normal"
 
 
+def drm_name(card, device):
+    vendor = read(device / "vendor").lower()
+    name = {"0x1002": "AMD", "0x8086": "Intel", "0x10de": "NVIDIA"}.get(vendor)
+    return f"{name} graphics ({card.name})" if name else f"Graphics adapter {card.name}"
+
+
 def drm_status(card):
     device = card / "device"
-    if not device.is_dir():
-        return None
     usage = number(read(device / "gpu_busy_percent"))
     temperatures = [
-        number(read(p)) for p in (device / "hwmon").glob("hwmon*/temp1_input")
+        number(read(p)) for p in sorted((device / "hwmon").glob("hwmon*/temp1_input"))
     ]
     temperature = next((t / 1000 for t in temperatures if t is not None), None)
+    name = drm_name(card, device)
     if usage is None and temperature is None:
-        return None
-    details = f"Graphics adapter {card.name}"
+        return {"text": "", "tooltip": f"{name}\nTelemetry unavailable", "class": "gpu"}
+    details = name
     if usage is not None:
         details += f"\nLoad: {usage:g}%"
     if temperature is not None:
@@ -190,18 +305,53 @@ def drm_status(card):
     return {"text": gpu_text(usage, temperature), "tooltip": details, "class": "gpu"}
 
 
-def gpu_status(sys=Path("/sys")):
-    if shutil.which("nvidia-smi"):
-        result = nvidia_status()
-        if result is not None:
-            return result
+def drm_statuses(sys, seen):
     for card in sorted((sys / "class/drm").glob("card*")):
-        if not re.fullmatch(r"card\d+", card.name):
+        device = card / "device"
+        if not re.fullmatch(r"card\d+", card.name) or not device.is_dir():
             continue
-        result = drm_status(card)
-        if result is not None:
-            return result
-    return {"text": "", "tooltip": "", "class": "unavailable"}
+        address = pci_address(device.resolve().name)
+        if address in seen:
+            continue
+        if address:
+            seen.add(address)
+        yield address, drm_status(card)
+
+
+def combine_gpu_statuses(sys, nvidia):
+    complete, missing = set(), {}
+    for address, result in nvidia:
+        if address is None:
+            continue
+        if result["text"]:
+            complete.add(address)
+        else:
+            missing[address] = result
+    adapters = [result for _, result in nvidia]
+    for address, drm in drm_statuses(sys, complete):
+        if address not in missing:
+            adapters.append(drm)
+            continue
+        if drm["text"]:
+            original = missing[address]
+            original["text"] = drm["text"]
+            original["tooltip"] += "\n" + drm["tooltip"].partition("\n")[2]
+    return adapters
+
+
+def gpu_status(sys=Path("/sys")):
+    nvidia = list(nvidia_statuses()) if shutil.which("nvidia-smi") else []
+    adapters = combine_gpu_statuses(sys, nvidia)
+    primary = next((adapter for adapter in adapters if adapter["text"]), None)
+    if primary is None and adapters:
+        primary = adapters[0]
+        primary["text"] = "GPU"
+    if primary is None:
+        return {"text": "", "tooltip": "", "class": "unavailable"}
+    primary["tooltip"] = html.escape(
+        "\n\n".join(adapter["tooltip"] for adapter in adapters)
+    )
+    return primary
 
 
 def flatten(nodes, children="children"):
