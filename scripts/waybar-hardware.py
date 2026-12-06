@@ -497,7 +497,11 @@ def main():
         result = battery_status() or {"text": "", "tooltip": "", "class": "absent"}
         if result["text"] and args.module != "battery":
             lines = result["text"].splitlines()
-            result["text"] = lines[0 if args.module == "battery-icon" else 1]
+            result["text"] = (
+                lines[0]
+                if args.module == "battery-icon"
+                else lines[1].removesuffix("%")
+            )
     elif args.module == "gpu":
         result = gpu_status()
     else:

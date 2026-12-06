@@ -407,7 +407,12 @@ tooltip label {
 }
 
 /* Keep the original battery glyph above the scaled percentage. */
-#custom-battery-status { font-size: 1.5rem; font-weight: normal; padding: 2px 0; }
-#custom-battery_percentage { min-width: 28px; padding: 2px 0; margin: 0; }
+#custom-battery-status { font-size: inherit; font-weight: normal; min-width: 28px; padding: 2px 0; }
+#custom-battery_percentage { font-size: inherit; min-width: 28px; padding: 2px 0; margin: 0; }
 
 #custom-battery-status.charging { color: @charging; }
+
+#group-battery { margin-left: 0; margin-right: 0; }
+
+/* Reclaim transparent side borders so three normal-size digits fit. */
+#power { border-left-width: 0; border-right-width: 0; }

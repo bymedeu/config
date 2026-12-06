@@ -191,7 +191,7 @@ class Portability(unittest.TestCase):
             self.assertIsNone(hardware.battery_status(self.sys))
 
     def test_icon_and_percentage_modules_stay_separate(self):
-        for module, text in [("battery-icon", "󰂄"), ("battery-percentage", "49%")]:
+        for module, text in [("battery-icon", "󰂄"), ("battery-percentage", "49")]:
             output = io.StringIO()
             with (
                 patch("sys.argv", ["hardware", module]),
