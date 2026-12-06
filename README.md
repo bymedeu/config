@@ -76,6 +76,12 @@ The shared bar discovers the current machine. CPU temperature supports Intel
 thermal zones and Intel/AMD hwmon package sensors without fixed sensor numbers.
 The bottom battery indicator uses a system battery (including its configured
 charge ceiling) and hides when absent; wireless peripheral batteries are excluded.
+It retains the charging glyph and green full-battery glyph, with a scaled
+percentage below. If a BIOS charge ceiling is not reported by the kernel,
+write its percentage (for example `85`) to the machine-local, gitignored file
+`~/.config/waybar/battery-full-capacity`. That ceiling is displayed as 100%;
+the tooltip retains the actual capacity. Other machines default to their
+reported limit or 100% when no limit is available.
 GPU usage and temperature live with CPU and disks beneath the workspace tabs.
 Hover over the CPU icon or temperature for its model, core counts, clocks and
 temperature when the kernel reports them. The GPU tile shows the first card

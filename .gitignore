@@ -168,3 +168,6 @@ htop/htop_history
 waybar/weather-location
 scripts/__pycache__/
 hypr/local/overrides.lua
+
+# Optional host-specific BIOS charge ceiling
+waybar/battery-full-capacity

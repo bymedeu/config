@@ -184,17 +184,30 @@ def cpu_status(sys=Path("/sys"), proc=Path("/proc")):
     return {"text": f"{temperature}°", "tooltip": tooltip, "class": state}
 
 
-def battery_readings(sys):
+def battery_limit_override(limit_file=None):
+    if limit_file is None:
+        config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        limit_file = config / "waybar/battery-full-capacity"
+    value = number(read(limit_file))
+    return value if value is not None and 0 < value <= 100 else None
+
+
+def battery_charge_limit(supply, override):
+    values = [override] + [
+        number(read(supply / name))
+        for name in ("charge_control_end_threshold", "charge_stop_threshold")
+    ]
+    return next((v for v in values if v is not None and 0 < v <= 100), 100)
+
+
+def battery_readings(sys, override=None):
     for supply in sorted((sys / "class/power_supply").glob("*")):
         if read(supply / "type") != "Battery" or read(supply / "scope") == "Device":
             continue
         capacity = number(read(supply / "capacity"))
-        if capacity is None:
+        if capacity is None or not 0 <= capacity <= 100:
             continue
-        threshold = number(read(supply / "charge_control_end_threshold"))
-        if threshold is None:
-            threshold = number(read(supply / "charge_stop_threshold"))
-        target = threshold if threshold is not None and 0 < threshold <= 100 else 100
+        target = battery_charge_limit(supply, override)
         display = min(100, max(0, round(capacity * 100 / target)))
         status = read(supply / "status")
         yield (
@@ -205,23 +218,32 @@ def battery_readings(sys):
         )
 
 
-def battery_status(sys=Path("/sys")):
-    batteries = list(battery_readings(sys))
+def battery_state(percentage, charging):
+    if percentage >= 100:
+        return "full"
+    if charging:
+        return "charging"
+    return "critical" if percentage < 8 else "warning" if percentage < 16 else "normal"
+
+
+def battery_icon(percentage, state):
+    icons = ["󰁻", "󰁼", "󰁾", "󰂀", "󰂂", "󰁹"]
+    if state == "full":
+        return "<span color='#82A55F'><b>󰁹</b></span>"
+    if state == "charging":
+        return "󰂄"
+    return icons[min(len(icons) - 1, percentage * len(icons) // 101)]
+
+
+def battery_status(sys=Path("/sys"), limit_file=None):
+    batteries = list(battery_readings(sys, battery_limit_override(limit_file)))
     if not batteries:
         return None
     percentage = round(sum(b[0] for b in batteries) / len(batteries))
     charging = any(b[2] == "Charging" for b in batteries)
-    state = (
-        "charging"
-        if charging
-        else "critical"
-        if percentage < 8
-        else "warning"
-        if percentage < 16
-        else "normal"
-    )
+    state = battery_state(percentage, charging)
     return {
-        "text": f"BAT\n{percentage}%",
+        "text": f"{battery_icon(percentage, state)}\n{percentage}%",
         "tooltip": "\n".join(b[1] for b in batteries),
         "class": ["battery", state],
     }
@@ -454,14 +476,28 @@ def disks_status(volumes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("module", choices=("cpu", "power", "battery", "gpu", "disks"))
+    parser.add_argument(
+        "module",
+        choices=(
+            "cpu",
+            "power",
+            "battery",
+            "battery-icon",
+            "battery-percentage",
+            "gpu",
+            "disks",
+        ),
+    )
     args = parser.parse_args()
     if args.module == "cpu":
         result = cpu_status()
     elif args.module == "power":
         result = battery_status() or gpu_status()
-    elif args.module == "battery":
+    elif args.module.startswith("battery"):
         result = battery_status() or {"text": "", "tooltip": "", "class": "absent"}
+        if result["text"] and args.module != "battery":
+            lines = result["text"].splitlines()
+            result["text"] = lines[0 if args.module == "battery-icon" else 1]
     elif args.module == "gpu":
         result = gpu_status()
     else:

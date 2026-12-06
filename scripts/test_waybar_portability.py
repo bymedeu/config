@@ -1,4 +1,7 @@
+import contextlib
 import importlib.util
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +25,11 @@ class Portability(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.sys = Path(self.tmp.name)
+        env = patch.dict(
+            hardware.os.environ, {"XDG_CONFIG_HOME": str(self.sys / "config")}
+        )
+        env.start()
+        self.addCleanup(env.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -131,7 +139,69 @@ class Portability(unittest.TestCase):
             "charge_control_end_threshold": "85",
         }.items():
             self.write("class/power_supply/BAT0/" + key, value)
-        self.assertEqual(hardware.battery_status(self.sys)["text"], "BAT\n100%")
+        self.assertTrue(hardware.battery_status(self.sys)["text"].endswith("\n100%"))
+
+    def battery(self, capacity="85", status="Charging"):
+        for name, value in {
+            "type": "Battery",
+            "capacity": capacity,
+            "status": status,
+        }.items():
+            self.write("class/power_supply/BAT1/" + name, value)
+
+    def test_hidden_bios_limit_scales_full_and_preserves_raw_tooltip(self):
+        self.battery()
+        self.write("config/waybar/battery-full-capacity", "85")
+        result = hardware.battery_status(self.sys)
+        self.assertEqual(result["class"], ["battery", "full"])
+        self.assertEqual(result["text"], "<span color='#82A55F'><b>󰁹</b></span>\n100%")
+        self.assertIn("BAT1: 85%", result["tooltip"])
+        self.assertIn("charge limit 85%", result["tooltip"])
+
+    def test_charging_below_limit_keeps_charging_glyph(self):
+        self.battery("42")
+        self.write("config/waybar/battery-full-capacity", "85")
+        result = hardware.battery_status(self.sys)
+        self.assertEqual(result["text"], "󰂄\n49%")
+        self.assertIn("charging", result["class"])
+
+    def test_other_machine_has_no_assumed_85_percent_ceiling(self):
+        self.battery()
+        self.assertEqual(hardware.battery_status(self.sys)["text"], "󰂄\n85%")
+
+    def test_explicit_limit_wins_over_kernel_100(self):
+        self.battery()
+        self.write("class/power_supply/BAT1/charge_control_end_threshold", "100")
+        self.write("config/waybar/battery-full-capacity", "85")
+        self.assertTrue(hardware.battery_status(self.sys)["text"].endswith("\n100%"))
+
+    def test_invalid_override_uses_valid_kernel_fallback(self):
+        self.battery()
+        self.write("class/power_supply/BAT1/charge_control_end_threshold", "0")
+        self.write("class/power_supply/BAT1/charge_stop_threshold", "85")
+        for value in ["0", "-3", "101", "NaN", "inf", "not a number"]:
+            self.write("config/waybar/battery-full-capacity", value)
+            self.assertTrue(
+                hardware.battery_status(self.sys)["text"].endswith("\n100%")
+            )
+
+    def test_invalid_capacity_never_crashes_the_bar(self):
+        for value in ["NaN", "inf", "-1", "101", "bad"]:
+            self.battery(value)
+            self.assertIsNone(hardware.battery_status(self.sys))
+
+    def test_icon_and_percentage_modules_stay_separate(self):
+        for module, text in [("battery-icon", "󰂄"), ("battery-percentage", "49%")]:
+            output = io.StringIO()
+            with (
+                patch("sys.argv", ["hardware", module]),
+                patch.object(
+                    hardware, "battery_status", return_value={"text": "󰂄\n49%"}
+                ),
+                contextlib.redirect_stdout(output),
+            ):
+                hardware.main()
+            self.assertEqual(json.loads(output.getvalue())["text"], text)
 
     def test_disks_remain_separate(self):
         result = hardware.disks_status(

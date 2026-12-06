@@ -96,7 +96,8 @@
     "on-click": "nautilus"
   },
   "custom/battery-status": {
-    "exec": "python3 ~/.config/scripts/waybar-hardware.py battery",
+    "exec": "python3 ~/.config/scripts/waybar-hardware.py battery-icon",
+    "rotate": 270,
     "hide-empty-text": true,
     "return-type": "json", "interval": 10,
     "align": 0.5, "justify": "center"
@@ -273,7 +274,7 @@
   "group/battery": {
     "orientation":"vertical",
       "modules": [
-        "battery",
+        "custom/battery-status",
         "custom/battery_percentage",
       ]
   },
@@ -284,7 +285,7 @@
       "transition-left-to-right": false
     },
     "modules": [
-      "custom/battery-status",
+      "group/battery",
       "power-profiles-daemon",
     ]
   },
@@ -418,9 +419,10 @@
   },
   "custom/battery_percentage": {
     "format": "<b>{}</b>",
-    // mis a l'échelle pour que 85% soit 100%
-    "exec": "awk '{printf(\"%d\\n\", ($1*1.1765)+0.5)}' /sys/class/power_supply/BAT1/capacity",
-    "interval": 10,
+    "exec": "python3 ~/.config/scripts/waybar-hardware.py battery-percentage",
+    "return-type": "json", "interval": 10,
+    "hide-empty-text": true,
+    "align": 0.5, "justify": "center",
     "tooltip": false
   },
   "clock": {
