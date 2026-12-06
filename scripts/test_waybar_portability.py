@@ -305,14 +305,12 @@ class Portability(unittest.TestCase):
         self.assertIn("Temperature: 53°C", status["tooltip"])
         self.assertNotIn("card0", status["tooltip"])
 
-    def test_drm_adapter_inventory_remains_visible_without_metrics(self):
+    def test_drm_adapter_without_metrics_hides_gpu_widget(self):
         self.write("devices/0000:31:00.0/vendor", "0x8086")
         self.add_drm_card("card4", "0000:31:00.0")
         with patch.object(hardware.shutil, "which", return_value=None):
             result = hardware.gpu_status(self.sys)
-        self.assertEqual(result["text"], "GPU")
-        self.assertIn("Intel graphics (card4)", result["tooltip"])
-        self.assertIn("Telemetry unavailable", result["tooltip"])
+        self.assertEqual(result, {"text": "", "tooltip": "", "class": "unavailable"})
 
     def test_gpu_replacement_falls_back_to_drm(self):
         self.write("devices/0000:31:00.0/vendor", "0x1002")

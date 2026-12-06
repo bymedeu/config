@@ -87,7 +87,8 @@ Hover over the CPU icon or temperature for its model, core counts, clocks and
 temperature when the kernel reports them. The GPU tile shows the first card
 with load or temperature readings, checking NVIDIA devices before other DRM
 cards. Its tooltip includes additional graphics devices even if their drivers
-report no telemetry. Detection follows the installed drivers
+report no telemetry. The tile hides when no card reports load or temperature.
+Detection follows the installed drivers
 and rediscovers the cards on each refresh.
 Mounted fixed Linux filesystems are shown separately, deduplicated by filesystem
 UUID; removable drives and Windows filesystems are excluded. Hover for paths,

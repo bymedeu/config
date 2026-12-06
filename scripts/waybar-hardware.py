@@ -365,9 +365,6 @@ def gpu_status(sys=Path("/sys")):
     nvidia = list(nvidia_statuses()) if shutil.which("nvidia-smi") else []
     adapters = combine_gpu_statuses(sys, nvidia)
     primary = next((adapter for adapter in adapters if adapter["text"]), None)
-    if primary is None and adapters:
-        primary = adapters[0]
-        primary["text"] = "GPU"
     if primary is None:
         return {"text": "", "tooltip": "", "class": "unavailable"}
     primary["tooltip"] = html.escape(
