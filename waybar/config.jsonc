@@ -97,7 +97,7 @@
   },
   "custom/battery-status": {
     "exec": "python3 ~/.config/scripts/waybar-hardware.py battery-icon",
-    "rotate": 0,
+    "rotate": 270,
     "hide-empty-text": true,
     "return-type": "json", "interval": 10,
     "align": 0.5, "justify": "center"
